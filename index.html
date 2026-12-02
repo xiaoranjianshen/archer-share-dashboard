@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f6f7f5">
+  <title>持仓与盈亏 · Archer</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./pages.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <p class="wordmark">ARCHER</p>
+      <p class="masthead-detail">宏源实盘</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <header class="intro">
+      <div>
+        <h1>持仓与盈亏</h1>
+        <p class="snapshot-meta">柜台快照 <time id="snapshot-time">等待数据</time><span id="trading-day"></span></p>
+      </div>
+      <div class="controls">
+        <span id="status" class="status" data-tone="pending" role="status">正在同步</span>
+        <button id="refresh" type="button">刷新</button>
+      </div>
+    </header>
+
+    <section class="account" aria-label="账户概况">
+      <div class="account-total">
+        <p>账户权益 <span>CNY</span></p>
+        <strong id="balance">—</strong>
+        <div class="capital">
+          <div><span>可用资金</span><b id="available">—</b></div>
+          <div><span>占用保证金</span><b id="margin">—</b></div>
+        </div>
+      </div>
+      <dl class="pnl-summary">
+        <div><dt>今日盈亏</dt><dd id="daily-pnl">—</dd></div>
+        <div><dt>累计盈亏</dt><dd id="cumulative-pnl">—</dd></div>
+        <div><dt>持仓浮动盈亏</dt><dd id="float-profit">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="positions" aria-labelledby="positions-title">
+      <header class="positions-header">
+        <div>
+          <h2 id="positions-title">当前持仓</h2>
+          <p>浮动盈亏按开仓均价计，金额为人民币。</p>
+        </div>
+        <span id="positions-count"></span>
+      </header>
+      <table id="position-table" role="table" aria-label="合约持仓及浮动盈亏" hidden>
+        <thead>
+          <tr><th scope="col">合约</th><th scope="col">方向 / 手数</th><th scope="col">开仓均价</th><th scope="col">最新价</th><th scope="col">浮动盈亏</th></tr>
+        </thead>
+        <tbody id="position-rows"></tbody>
+      </table>
+      <p id="positions-message" class="empty">等待持仓数据</p>
+    </section>
+  </main>
+  <footer class="wrap footer">
+    <p>数据来自宏源账户与天勤行情</p>
+  </footer>
+</body>
+</html>

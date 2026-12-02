@@ -4,12 +4,11 @@ const decoder = new TextDecoder("utf-8", {fatal: true});
 const maxContentsLength = 100_000;
 
 export class SnapshotStoreError extends Error {
-  constructor(code, status = null, retryAt = null) {
+  constructor(code, status = null) {
     super(code);
     this.name = "SnapshotStoreError";
     this.code = code;
     this.status = status;
-    this.retryAt = retryAt;
   }
 }
 
@@ -24,41 +23,9 @@ function decodeBase64Url(value) {
   return decodeBase64(value.replace(/-/g, "+").replace(/_/g, "/"));
 }
 
-function contentsUrl(owner, repo, path, ref) {
-  const parts = [owner, repo, ...path.split("/")];
-  if (parts.some(part => !part || part === "." || part === "..")) {
-    throw new SnapshotStoreError("configuration");
-  }
-  const [account, repository, ...segments] = parts.map(encodeURIComponent);
-  const url = new URL(`https://api.github.com/repos/${account}/${repository}/contents/${segments.join("/")}`);
-  if (ref) url.searchParams.set("ref", ref);
-  return url;
-}
-
-function rateLimitRetryAt(headers) {
-  const now = Date.now();
-  const retry = headers.get("retry-after");
-  const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1_000 : Date.parse(retry) - now;
-  const reset = Number(headers.get("x-ratelimit-reset")) * 1_000;
-  return Math.max(now + 60_000, Number.isFinite(delay) ? now + delay : 0, reset || 0);
-}
-
-function httpError(response) {
-  const {status, headers} = response;
-  if (status === 429 || (status === 403 &&
-    (headers.get("x-ratelimit-remaining") === "0" || headers.has("retry-after")))) {
-    return new SnapshotStoreError("rate-limit", status, rateLimitRetryAt(headers));
-  }
-  if (status === 404) return new SnapshotStoreError("not-found", status);
-  return new SnapshotStoreError("http", status);
-}
-
-function unpack(content) {
-  if (content.type !== "file" || content.encoding !== "base64" ||
-    typeof content.content !== "string" || content.content.length > maxContentsLength) {
-    throw new TypeError("Invalid GitHub content");
-  }
-  const envelope = JSON.parse(decoder.decode(decodeBase64(content.content)));
+function unpack(text) {
+  if (text.length > maxContentsLength) throw new TypeError("Snapshot is too large");
+  const envelope = JSON.parse(text);
   if (envelope?.v !== 1) throw new TypeError("Unsupported snapshot version");
   const iv = decodeBase64Url(envelope.iv);
   const ciphertext = decodeBase64Url(envelope.ciphertext);
@@ -67,16 +34,14 @@ function unpack(content) {
 }
 
 /** Read the public encrypted file, then decrypt privately on the viewer's device. */
-export async function fetchEncryptedSnapshot({owner, repo, path = "snapshot.json", ref, key, signal}) {
+export async function fetchEncryptedSnapshot({url, key, signal}) {
   if (typeof key !== "string" || !keyPattern.test(key)) throw new SnapshotStoreError("auth", 401);
   const crypto = globalThis.crypto?.subtle;
   if (!crypto) throw new SnapshotStoreError("secure-context");
-  const url = contentsUrl(owner, repo, path, ref);
   let response;
   try {
     response = await fetch(url, {
-      headers: {Accept: "application/vnd.github+json"},
-      cache: "no-store",
+      cache: "no-cache",
       credentials: "omit",
       redirect: "error",
       referrerPolicy: "no-referrer",
@@ -86,11 +51,11 @@ export async function fetchEncryptedSnapshot({owner, repo, path = "snapshot.json
     if (signal?.aborted) throw error;
     throw new SnapshotStoreError("network");
   }
-  if (!response.ok) throw httpError(response);
+  if (!response.ok) throw new SnapshotStoreError("http", response.status);
 
   let packet;
   try {
-    packet = unpack(await response.json());
+    packet = unpack(await response.text());
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new SnapshotStoreError("invalid-data");

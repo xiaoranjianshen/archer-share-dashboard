@@ -1,33 +1,54 @@
-import { fetchEncryptedSnapshot } from "./store.js";
+import { fetchEncryptedSnapshot } from "./store.js?v=2";
 
 window.archerRefreshInterval = 120_000;
+const rawUrl = "https://raw.githubusercontent.com/xiaoranjianshen/archer-share-dashboard/refs/heads/snapshot-data/snapshot.json";
+const mirrorUrl = new URL("./snapshot.json", import.meta.url);
 let latest = null;
 let fetchedAt = 0;
-let nextAttempt = 0;
+
+async function readSnapshot(key, signal) {
+  const mirror = fetchEncryptedSnapshot({url: mirrorUrl, key, signal})
+    .then(data => ({data}), error => ({error}));
+  const remote = new AbortController();
+  const cancel = () => remote.abort();
+  signal.addEventListener("abort", cancel, {once: true});
+  if (signal.aborted) cancel();
+  const timer = setTimeout(cancel, 3_500);
+  try {
+    // The URL changes at the publishing interval so long CDN caches do not pin the same copy.
+    const url = new URL(rawUrl);
+    url.searchParams.set("slot", Math.floor(Date.now() / 120_000));
+    return await fetchEncryptedSnapshot({url, key, signal: remote.signal});
+  } catch (error) {
+    if (error.code === "auth") throw error;
+    const backup = await mirror;
+    if (backup.data) return backup.data;
+    throw backup.error;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+const result = data => ({ok: true, json: async () => data});
 
 window.archerSnapshotReader = async (key, signal) => {
   const now = Date.now();
   if (latest?.key === key && now - fetchedAt < 75_000) {
-    return Response.json(latest.data);
+    return result(latest.data);
   }
-  if (now < nextAttempt) return new Response(null, {status: 429});
   try {
-    const data = await fetchEncryptedSnapshot({
-      owner: "xiaoranjianshen", repo: "archer-share-dashboard", ref: "snapshot-data", key, signal,
-    });
+    const data = await readSnapshot(key, signal);
     const age = Date.now() - Date.parse(data.as_of);
-    if (!Number.isFinite(age) || age > 12 * 60_000) {
+    if (!Number.isFinite(age) || age > 4 * 60_000) {
       data.live = false;
       data.state = "上次快照";
     }
     latest = {key, data};
     fetchedAt = now;
-    return Response.json(data);
+    return result(data);
   } catch (error) {
-    if (error.code === "auth") return new Response(null, {status: 401});
-    if (error.code === "rate-limit") {
-      nextAttempt = Math.max(Date.now() + 120_000, error.retryAt ?? 0);
-    }
+    if (error.code === "auth") return {ok: false, status: 401};
     throw error;
   }
 };
@@ -52,4 +73,4 @@ form.addEventListener("submit", (event) => {
 });
 window.addEventListener("hashchange", setFormVisibility);
 setFormVisibility();
-await import("./app.js");
+await import("./app.js?v=2");
